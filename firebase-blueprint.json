@@ -1,0 +1,111 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "User's profile information including skills and expertise.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "User's unique ID" },
+        "displayName": { "type": "string", "description": "User's display name" },
+        "email": { "type": "string", "format": "email", "description": "User's email" },
+        "photoURL": { "type": "string", "description": "User's profile photo URL" },
+        "skills": { "type": "array", "items": { "type": "string" }, "description": "List of skills" },
+        "expertise": { "type": "string", "description": "User's level of expertise" },
+        "likes": { "type": "array", "items": { "type": "string" }, "description": "Topics or technologies the user likes" },
+        "dislikes": { "type": "array", "items": { "type": "string" }, "description": "Topics or technologies the user dislikes" },
+        "bio": { "type": "string", "description": "Short user bio" }
+      },
+      "required": ["uid", "displayName", "email"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Collaborative project information.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Project ID" },
+        "title": { "type": "string", "description": "Project title" },
+        "description": { "type": "string", "description": "Project description" },
+        "ownerId": { "type": "string", "description": "ID of the project owner" },
+        "members": { "type": "array", "items": { "type": "string" }, "description": "List of member UIDs" },
+        "requiredSkills": { "type": "array", "items": { "type": "string" }, "description": "Skills required for the project" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Project creation time" },
+        "language": { "type": "string", "description": "Primary programming language" }
+      },
+      "required": ["id", "title", "ownerId", "members"]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "A message in a project chat.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Message ID" },
+        "projectId": { "type": "string", "description": "Project ID the message belongs to" },
+        "senderId": { "type": "string", "description": "UID of the sender" },
+        "senderName": { "type": "string", "description": "Display name of the sender" },
+        "text": { "type": "string", "description": "Message content" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Message timestamp" }
+      },
+      "required": ["id", "projectId", "senderId", "text", "timestamp"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "A personal message or invitation for a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Notification ID" },
+        "recipientId": { "type": "string", "description": "UID of the recipient" },
+        "senderId": { "type": "string", "description": "UID of the sender" },
+        "senderName": { "type": "string", "description": "Name of the sender" },
+        "senderPhoto": { "type": "string", "description": "Photo of the sender" },
+        "text": { "type": "string", "description": "Message content" },
+        "type": { "type": "string", "enum": ["invite", "message"], "description": "Type of notification" },
+        "projectId": { "type": "string", "description": "Optional project ID related to the notification" },
+        "projectTitle": { "type": "string", "description": "Optional project title" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Timestamp" },
+        "read": { "type": "boolean", "description": "Whether the notification has been read" }
+      },
+      "required": ["recipientId", "senderId", "text", "type", "timestamp"]
+    },
+    "DirectMessage": {
+      "title": "Direct Message",
+      "description": "A private message between two users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderPhoto": { "type": "string" },
+        "recipientId": { "type": "string" },
+        "text": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "type": { "type": "string", "enum": ["request", "chat"] },
+        "projectId": { "type": "string" },
+        "projectTitle": { "type": "string" },
+        "read": { "type": "boolean" }
+      },
+      "required": ["senderId", "recipientId", "text", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "UserProfile",
+      "description": "User profile documents"
+    },
+    "/projects/{projectId}": {
+      "schema": "Project",
+      "description": "Project documents"
+    },
+    "/projects/{projectId}/messages/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "Chat messages for a project"
+    },
+    "/notifications/{notificationId}": {
+      "schema": "Notification",
+      "description": "Personal notifications and messages for users"
+    },
+    "/direct_messages/{messageId}": {
+      "schema": "DirectMessage",
+      "description": "Direct person-to-person messages"
+    }
+  }
+}

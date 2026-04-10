@@ -1,0 +1,5 @@
+{
+  "name": "ZenCode",
+  "description": "A 3D collaborative AI-powered IDE for the next generation of developers.",
+  "requestFramePermissions": ["camera", "microphone"]
+}
