@@ -3,8 +3,9 @@ import MonacoEditor from '@monaco-editor/react';
 import * as Y from 'yjs';
 import { WebrtcProvider } from 'y-webrtc';
 import { MonacoBinding } from 'y-monaco';
-import { Loader2 } from 'lucide-react';
+import { Loader2, MousePointer2 } from 'lucide-react';
 import { FileNode } from '../types';
+import { motion, AnimatePresence } from 'motion/react';
 
 interface Props {
   projectId: string;
@@ -15,11 +16,18 @@ interface Props {
   onContentChange?: (fileId: string, content: string) => void;
 }
 
+interface RemoteCursor {
+  id: number;
+  name: string;
+  color: string;
+  lastUpdate: number;
+}
+
 export default function Editor({ projectId, language, user, activeFileId, files, onContentChange }: Props) {
   const [editor, setEditor] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
-  const initializedRef = useRef(false);
+  const containerRef = useRef<HTMLDivElement>(null);
   const providerRef = useRef<WebrtcProvider | null>(null);
   const ydocRef = useRef<Y.Doc | null>(null);
   const bindingRef = useRef<MonacoBinding | null>(null);
@@ -39,9 +47,10 @@ export default function Editor({ projectId, language, user, activeFileId, files,
       '#a78bfa', '#c084fc', '#e879f9', '#f472b6', '#fb7185'
     ];
     const userColor = colors[Math.floor(Math.random() * colors.length)];
+    const userName = user.displayName || user.email?.split('@')[0] || 'Anonymous';
     
     provider.awareness.setLocalStateField('user', {
-      name: user.displayName || user.email?.split('@')[0] || 'Anonymous',
+      name: userName,
       color: userColor,
     });
 
@@ -66,6 +75,37 @@ export default function Editor({ projectId, language, user, activeFileId, files,
     );
     bindingRef.current = binding;
 
+    // Inject dynamic styles for remote text cursors
+    const styleId = `yjs-cursor-styles-${projectId}`;
+    let styleElement = document.getElementById(styleId) as HTMLStyleElement;
+    if (!styleElement) {
+      styleElement = document.createElement('style');
+      styleElement.id = styleId;
+      document.head.appendChild(styleElement);
+    }
+
+    const updateCursorStyles = () => {
+      const states = provider.awareness.getStates();
+      let css = '';
+      states.forEach((state, clientID) => {
+        if (state.user) {
+          const color = state.user.color;
+          css += `
+            .yRemoteSelection-${clientID} { background-color: ${color}4d; }
+            .yRemoteSelectionHead-${clientID} { border-color: ${color}; }
+            .yRemoteSelectionHead-${clientID}::after { 
+              content: "${state.user.name}";
+              background-color: ${color};
+            }
+          `;
+        }
+      });
+      styleElement.textContent = css;
+    };
+
+    provider.awareness.on('update', updateCursorStyles);
+    updateCursorStyles();
+
     const observer = () => {
       if (onContentChange) {
         onContentChange(activeFileId, ytext.toString());
@@ -76,7 +116,8 @@ export default function Editor({ projectId, language, user, activeFileId, files,
     setLoading(false);
 
     return () => {
-      // Cleanup in correct order
+      provider.awareness.off('update', updateCursorStyles);
+      
       try {
         ytext.unobserve(observer);
       } catch (e) {
@@ -118,12 +159,16 @@ export default function Editor({ projectId, language, user, activeFileId, files,
   };
 
   return (
-    <div className="absolute inset-0 bg-[#1e1e1e] overflow-hidden">
+    <div 
+      ref={containerRef}
+      className="absolute inset-0 bg-[#1e1e1e] overflow-hidden"
+    >
       {loading && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#1e1e1e]">
           <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
         </div>
       )}
+      
       <div className="w-full h-full">
         <MonacoEditor
           height="100%"

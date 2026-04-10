@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { User } from 'firebase/auth';
-import { collection, query, where, onSnapshot, addDoc, getDocs, doc, updateDoc, arrayUnion, deleteDoc, setDoc, orderBy, limit, or } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, addDoc, getDocs, doc, updateDoc, arrayUnion, deleteDoc, setDoc, orderBy, limit, or, getDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { UserProfile, Project, DirectMessage } from '../types';
 import { Plus, Code2, Users, Search, Sparkles, LogOut, Loader2, X, MoreVertical, Trash2, Edit, UserCircle, CheckCircle2, ChevronRight, Globe, Briefcase, Clock, Target, Heart, Layers, MessageSquare, Send } from 'lucide-react';
@@ -24,6 +24,7 @@ export default function Dashboard({ user, profile }: Props) {
   const [showNewProject, setShowNewProject] = useState(false);
   const [showMatching, setShowMatching] = useState(false);
   const [newProjectTitle, setNewProjectTitle] = useState('');
+  const [newProjectDescription, setNewProjectDescription] = useState('');
   const [newProjectLanguage, setNewProjectLanguage] = useState('javascript');
   const [joinId, setJoinId] = useState('');
   const [showJoinModal, setShowJoinModal] = useState(false);
@@ -180,7 +181,7 @@ export default function Dashboard({ user, profile }: Props) {
 
     const projectData = {
       title: newProjectTitle,
-      description: `A new ${newProjectLanguage} collaborative project.`,
+      description: newProjectDescription.trim() || `A new ${newProjectLanguage} collaborative project.`,
       ownerId: user.uid,
       members: [user.uid],
       createdAt: new Date().toISOString(),
@@ -206,6 +207,13 @@ export default function Dashboard({ user, profile }: Props) {
   const joinProject = async (projectId: string) => {
     try {
       const projectRef = doc(db, 'projects', projectId);
+      const projectSnap = await getDoc(projectRef);
+      
+      if (!projectSnap.exists()) {
+        alert("Room not found. Please check the ID.");
+        return;
+      }
+
       await updateDoc(projectRef, {
         members: arrayUnion(user.uid)
       });
@@ -883,6 +891,15 @@ export default function Dashboard({ user, profile }: Props) {
                   <option value="python">Python</option>
                   <option value="html">HTML/CSS</option>
                 </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium text-gray-400">Description</label>
+                <textarea 
+                  value={newProjectDescription}
+                  onChange={(e) => setNewProjectDescription(e.target.value)}
+                  placeholder="What is this room about?"
+                  className="w-full bg-black border border-white/10 rounded-lg px-4 py-2 focus:border-blue-500 outline-none h-24 resize-none text-sm"
+                />
               </div>
               <div className="flex space-x-3">
                 <button 

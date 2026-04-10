@@ -115,6 +115,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Dashboard user={user} profile={profile} />} />
           <Route path="/project/:projectId" element={<ProjectEditor user={user} profile={profile} />} />
+          <Route path="/project/:projectId/call" element={<ProjectEditor user={user} profile={profile} initialTab="video" />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </div>

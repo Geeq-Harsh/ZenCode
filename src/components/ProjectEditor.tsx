@@ -1,21 +1,31 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { doc, onSnapshot, updateDoc, getDoc } from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../firebase';
 import { UserProfile, Project } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
-import { Code2, MessageSquare, Video, ChevronLeft, Settings, Play, Loader2, Bot, Share2, Check, Terminal, X, Square, Minimize2, Maximize2, ExternalLink, Move, Globe, Edit } from 'lucide-react';
+import { Code2, MessageSquare, ChevronLeft, Settings, Play, Loader2, Bot, Share2, Check, Terminal, X, Square, Minimize2, Maximize2, ExternalLink, Move, Globe, Edit, MousePointer2 } from 'lucide-react';
 import Editor from './Editor';
 import Chat from './Chat';
-import VideoCall from './VideoCall';
 import AISidebar from './AISidebar';
 import FileExplorer from './FileExplorer';
 import LivePreview from './LivePreview';
 import { FileNode } from '../types';
+import * as Y from 'yjs';
+import { WebrtcProvider } from 'y-webrtc';
 
 interface Props {
   user: any;
   profile: UserProfile;
+  initialTab?: 'editor' | 'chat' | 'video';
+}
+
+interface RemoteCursor {
+  id: number;
+  name: string;
+  color: string;
+  x: number;
+  y: number;
 }
 
 const FloatingWindow = ({ 
@@ -27,7 +37,10 @@ const FloatingWindow = ({
   children,
   color = 'blue',
   initialX = 100,
-  initialY = 100
+  initialY = 100,
+  width: initialWidth = 350,
+  height: initialHeight = 450,
+  className = ""
 }: { 
   title: string, 
   icon: any, 
@@ -37,31 +50,30 @@ const FloatingWindow = ({
   children: React.ReactNode,
   color?: string,
   initialX?: number,
-  initialY?: number
+  initialY?: number,
+  width?: number,
+  height?: number,
+  className?: string
 }) => {
   return (
     <motion.div
       drag
       dragMomentum={false}
       whileDrag={{ 
-        scale: 1.05, 
-        rotateX: 5, 
-        rotateY: 5,
+        scale: 1.02, 
         zIndex: 100, 
         boxShadow: "0 30px 60px rgba(0,0,0,0.6)" 
       }}
-      initial={{ x: initialX, y: initialY, width: 350, height: 450, opacity: 0, scale: 0.9, rotateX: -10 }}
+      initial={{ x: initialX, y: initialY, width: initialWidth, height: initialHeight, opacity: 0, scale: 0.9 }}
       animate={{ 
-        height: isMinimized ? 48 : 450,
-        width: isMinimized ? 220 : 350,
+        height: isMinimized ? 48 : initialHeight,
+        width: isMinimized ? 220 : initialWidth,
         opacity: 1,
         scale: 1,
-        rotateX: 0,
-        transition: { type: 'spring', damping: 20, stiffness: 300 }
+        transition: { type: 'spring', damping: 25, stiffness: 400 }
       }}
-      exit={{ opacity: 0, scale: 0.9, rotateX: 10 }}
-      className={`fixed z-50 glass-panel rounded-2xl overflow-hidden flex flex-col perspective-container`}
-      style={{ transformStyle: 'preserve-3d' }}
+      exit={{ opacity: 0, scale: 0.9 }}
+      className={`fixed z-50 glass-panel rounded-2xl overflow-hidden flex flex-col shadow-2xl ${className}`}
     >
       <div className={`h-12 border-b border-white/5 flex items-center justify-between px-4 bg-white/5 cursor-move shrink-0`}>
         <div className="flex items-center space-x-3 pointer-events-none">
@@ -112,10 +124,10 @@ const sanitizeFiles = (files: FileNode[]): any[] => {
   });
 };
 
-export default function ProjectEditor({ user, profile }: Props) {
+export default function ProjectEditor({ user, profile, initialTab = 'editor' }: Props) {
   const { projectId } = useParams<{ projectId: string }>();
   const [project, setProject] = useState<Project | null>(null);
-  const [activeTab, setActiveTab] = useState<'editor' | 'chat' | 'video'>('editor');
+  const [activeTab, setActiveTab] = useState<'editor' | 'chat'>(initialTab as any === 'video' ? 'editor' : initialTab as any);
   const [showAI, setShowAI] = useState(false);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -126,14 +138,98 @@ export default function ProjectEditor({ user, profile }: Props) {
   const [chatFloating, setChatFloating] = useState(false);
   const [showRenameModal, setShowRenameModal] = useState(false);
   const [renameTitle, setRenameTitle] = useState('');
-  const [videoFloating, setVideoFloating] = useState(false);
   const [chatMinimized, setChatMinimized] = useState(false);
-  const [videoMinimized, setVideoMinimized] = useState(false);
   const [showLivePreview, setShowLivePreview] = useState(false);
   const [livePreviewFloating, setLivePreviewFloating] = useState(false);
+  const [remoteCursors, setRemoteCursors] = useState<RemoteCursor[]>([]);
+  const [awarenessStates, setAwarenessStates] = useState<any[]>([]);
+  
+  const containerRef = useRef<HTMLDivElement>(null);
+  const providerRef = useRef<WebrtcProvider | null>(null);
+  const ydocRef = useRef<Y.Doc | null>(null);
+  
   const initialLoaded = useRef(false);
   const terminalEndRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+
+  // Global Awareness Setup
+  useEffect(() => {
+    if (!projectId) return;
+
+    const ydoc = new Y.Doc();
+    ydocRef.current = ydoc;
+    const provider = new WebrtcProvider(`zencode-global-${projectId}`, ydoc);
+    providerRef.current = provider;
+
+    const colors = [
+      '#f87171', '#fb923c', '#fbbf24', '#facc15', '#a3e635', '#4ade80', 
+      '#34d399', '#2dd4bf', '#22d3ee', '#38bdf8', '#60a5fa', '#818cf8', 
+      '#a78bfa', '#c084fc', '#e879f9', '#f472b6', '#fb7185'
+    ];
+    const userColor = colors[Math.floor(Math.random() * colors.length)];
+    
+    provider.awareness.setLocalStateField('user', {
+      name: profile.displayName || 'Anonymous',
+      color: userColor,
+      photo: profile.photoURL,
+      activeFileId: project?.activeFileId
+    });
+
+    const handleAwarenessUpdate = () => {
+      const states = provider.awareness.getStates();
+      const cursors: RemoteCursor[] = [];
+      const allStates: any[] = [];
+      
+      states.forEach((state, clientID) => {
+        allStates.push({ clientID, ...state });
+        if (clientID === provider.awareness.clientID) return;
+        
+        if (state.user && state.mouse) {
+          cursors.push({
+            id: clientID,
+            name: state.user.name,
+            color: state.user.color,
+            x: state.mouse.x,
+            y: state.mouse.y
+          });
+        }
+      });
+      setRemoteCursors(cursors);
+      setAwarenessStates(allStates);
+    };
+
+    provider.awareness.on('change', handleAwarenessUpdate);
+
+    return () => {
+      provider.awareness.off('change', handleAwarenessUpdate);
+      provider.destroy();
+      ydoc.destroy();
+    };
+  }, [projectId, profile.displayName]);
+
+  const handleGlobalMouseMove = (e: React.MouseEvent) => {
+    if (!providerRef.current) return;
+    providerRef.current.awareness.setLocalStateField('mouse', {
+      x: (e.clientX / window.innerWidth) * 100,
+      y: (e.clientY / window.innerHeight) * 100
+    });
+  };
+
+  const handleGlobalMouseLeave = () => {
+    if (!providerRef.current) return;
+    providerRef.current.awareness.setLocalStateField('mouse', null);
+  };
+
+  // Update awareness when active file changes
+  useEffect(() => {
+    if (providerRef.current && project?.activeFileId) {
+      const currentState = providerRef.current.awareness.getLocalState();
+      providerRef.current.awareness.setLocalStateField('user', {
+        ...currentState?.user,
+        activeFileId: project.activeFileId
+      });
+    }
+  }, [project?.activeFileId]);
 
   // Update local code state when active file changes
   useEffect(() => {
@@ -202,12 +298,17 @@ export default function ProjectEditor({ user, profile }: Props) {
     return () => unsubscribe();
   }, [projectId]);
 
-  const handleFileSelect = (id: string) => {
+  const handleFileSelect = async (id: string) => {
     if (!projectId || !id) return;
-    updateDoc(doc(db, 'projects', projectId), { activeFileId: id });
+    try {
+      await updateDoc(doc(db, 'projects', projectId), { activeFileId: id });
+    } catch (error) {
+      // If document doesn't exist, the onSnapshot will handle navigation
+      console.warn('ZenCode: Failed to update active file:', error);
+    }
   };
 
-  const handleCreateFile = (name: string, type: 'file' | 'folder', parentId?: string | null) => {
+  const handleCreateFile = async (name: string, type: 'file' | 'folder', parentId?: string | null) => {
     if (!projectId || !project) return;
     
     const getLanguageFromExtension = (fileName: string) => {
@@ -236,28 +337,40 @@ export default function ProjectEditor({ user, profile }: Props) {
     };
 
     const updatedFiles = [...(project.files || []), newFile];
-    updateDoc(doc(db, 'projects', projectId), { 
-      files: sanitizeFiles(updatedFiles),
-      activeFileId: type === 'file' ? newFile.id : (project.activeFileId || null)
-    });
+    try {
+      await updateDoc(doc(db, 'projects', projectId), { 
+        files: sanitizeFiles(updatedFiles),
+        activeFileId: type === 'file' ? newFile.id : (project.activeFileId || null)
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `projects/${projectId}`);
+    }
   };
 
-  const handleDeleteFile = (id: string) => {
+  const handleDeleteFile = async (id: string) => {
     if (!projectId || !project) return;
     const updatedFiles = project.files?.filter(f => f.id !== id && f.parentId !== id) || [];
     const activeFileId = project.activeFileId === id ? (updatedFiles.find(f => f.type === 'file')?.id || null) : (project.activeFileId || null);
-    updateDoc(doc(db, 'projects', projectId), { 
-      files: sanitizeFiles(updatedFiles),
-      activeFileId: activeFileId || null
-    });
+    try {
+      await updateDoc(doc(db, 'projects', projectId), { 
+        files: sanitizeFiles(updatedFiles),
+        activeFileId: activeFileId || null
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `projects/${projectId}`);
+    }
   };
 
-  const handleRenameFile = (id: string, newName: string) => {
+  const handleRenameFile = async (id: string, newName: string) => {
     if (!projectId || !project) return;
     const updatedFiles = project.files?.map(f => 
       f.id === id ? { ...f, name: newName, language: newName.split('.').pop() || f.language } : f
     ) || [];
-    updateDoc(doc(db, 'projects', projectId), { files: sanitizeFiles(updatedFiles) });
+    try {
+      await updateDoc(doc(db, 'projects', projectId), { files: sanitizeFiles(updatedFiles) });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `projects/${projectId}`);
+    }
   };
 
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -280,7 +393,12 @@ export default function ProjectEditor({ user, profile }: Props) {
 
     saveTimeoutRef.current = setTimeout(async () => {
       try {
-        await updateDoc(doc(db, 'projects', projectId), {
+        const projectRef = doc(db, 'projects', projectId);
+        // Check if project still exists before updating (prevents "No document to update" error)
+        const projectSnap = await getDoc(projectRef);
+        if (!projectSnap.exists()) return;
+
+        await updateDoc(projectRef, {
           files: sanitizeFiles(updatedFiles),
           updatedAt: new Date().toISOString()
         });
@@ -467,8 +585,46 @@ export default function ProjectEditor({ user, profile }: Props) {
   if (!project) return null;
 
   return (
-    <div className="h-screen flex flex-col bg-[#050505] text-white overflow-hidden selection:bg-blue-500/30">
+    <div 
+      ref={containerRef}
+      onMouseMove={handleGlobalMouseMove}
+      onMouseLeave={handleGlobalMouseLeave}
+      className="h-screen flex flex-col bg-[#050505] text-white overflow-hidden selection:bg-blue-500/30 relative"
+    >
       <div className="atmosphere" />
+      
+      {/* Global Remote Cursors Overlay */}
+      <div className="fixed inset-0 pointer-events-none z-[100] overflow-hidden">
+        <AnimatePresence>
+          {remoteCursors.map(cursor => (
+            <motion.div
+              key={cursor.id}
+              initial={{ opacity: 0, scale: 0.5 }}
+              animate={{ 
+                opacity: 1, 
+                scale: 1,
+                left: `${cursor.x}%`,
+                top: `${cursor.y}%`
+              }}
+              exit={{ opacity: 0, scale: 0.5 }}
+              transition={{ type: 'spring', damping: 30, stiffness: 300, mass: 0.5 }}
+              className="absolute flex flex-col items-start"
+              style={{ transform: 'translate(-2px, -2px)' }}
+            >
+              <MousePointer2 
+                className="w-5 h-5 drop-shadow-xl" 
+                style={{ color: cursor.color, fill: cursor.color }} 
+              />
+              <div 
+                className="mt-1 px-2 py-0.5 rounded-md text-[10px] font-bold text-white shadow-2xl whitespace-nowrap border border-white/10"
+                style={{ backgroundColor: cursor.color }}
+              >
+                {cursor.name}
+              </div>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
       
       {/* Tool Bar */}
       <header className="h-14 border-b border-white/5 flex items-center justify-between px-4 glass-panel relative z-20 shadow-lg">
@@ -526,27 +682,6 @@ export default function ProjectEditor({ user, profile }: Props) {
                 </button>
               )}
             </div>
-            <div className="relative group">
-              <button 
-                onClick={() => {
-                  setActiveTab('video');
-                  setVideoFloating(false);
-                }}
-                className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-2 ${activeTab === 'video' ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/20' : 'text-gray-400 hover:text-white'}`}
-              >
-                <Video className="w-4 h-4" />
-                <span>Video</span>
-              </button>
-              {activeTab === 'editor' && (
-                <button 
-                  onClick={() => setVideoFloating(!videoFloating)}
-                  className={`absolute -top-1 -right-1 p-1 rounded-full border border-white/10 transition-all z-10 ${videoFloating ? 'bg-purple-600 text-white' : 'bg-gray-800 text-gray-500 opacity-0 group-hover:opacity-100 hover:text-white'}`}
-                  title="Toggle Floating Video"
-                >
-                  <ExternalLink className="w-2 h-2" />
-                </button>
-              )}
-            </div>
           </div>
         </div>
 
@@ -562,17 +697,32 @@ export default function ProjectEditor({ user, profile }: Props) {
             </button>
           </div>
           <div className="h-4 w-px bg-white/10 mx-2" />
-          <div className="flex items-center -space-x-2 mr-2">
-            {project.members.map((m, i) => (
-              <motion.div 
-                key={i} 
-                whileHover={{ y: -4, zIndex: 10 }}
-                className="w-8 h-8 rounded-full border-2 border-[#0d0d0d] bg-gray-800 flex items-center justify-center text-[9px] font-bold shadow-lg" 
-                title={m}
-              >
-                {m.substring(0, 2).toUpperCase()}
-              </motion.div>
-            ))}
+          <div className="flex items-center space-x-2 bg-white/5 px-3 py-1.5 rounded-full border border-white/10">
+            <div className="flex -space-x-2 overflow-hidden">
+              <div className="w-7 h-7 rounded-full border-2 border-[#0d0d0d] bg-blue-600 flex items-center justify-center text-[10px] font-bold z-10 shadow-lg">
+                {profile.displayName?.[0] || 'U'}
+              </div>
+              {remoteCursors.map(cursor => (
+                <motion.div 
+                  key={cursor.id}
+                  initial={{ width: 0, opacity: 0 }}
+                  animate={{ width: 'auto', opacity: 1 }}
+                  className="w-7 h-7 rounded-full border-2 border-[#0d0d0d] flex items-center justify-center text-[10px] font-bold relative group shadow-lg"
+                  style={{ backgroundColor: cursor.color }}
+                >
+                  {cursor.name[0]}
+                  <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 bg-black text-white text-[10px] rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-50 border border-white/10 shadow-2xl">
+                    {cursor.name} (Online)
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+            <div className="flex items-center space-x-1.5 ml-2">
+              <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
+              <span className="text-[10px] font-bold text-emerald-500 uppercase tracking-widest">
+                {remoteCursors.length + 1} Live
+              </span>
+            </div>
           </div>
           <button 
             onClick={() => setShowLivePreview(!showLivePreview)}
@@ -580,13 +730,6 @@ export default function ProjectEditor({ user, profile }: Props) {
             title="Go Live"
           >
             <Globe className="w-5 h-5" />
-          </button>
-          <button 
-            onClick={() => setVideoFloating(!videoFloating)}
-            className={`p-2.5 rounded-xl transition-all hover:scale-110 ${videoFloating ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/20' : 'bg-white/5 text-purple-400 hover:bg-white/10 border border-white/5'}`}
-            title="Join Video Call"
-          >
-            <Video className="w-5 h-5" />
           </button>
           <button 
             onClick={() => setShowAI(!showAI)}
@@ -617,6 +760,7 @@ export default function ProjectEditor({ user, profile }: Props) {
             onCreateFile={handleCreateFile}
             onDelete={handleDeleteFile}
             onRename={handleRenameFile} 
+            remoteUsers={awarenessStates}
           />
         )}
 
@@ -639,25 +783,12 @@ export default function ProjectEditor({ user, profile }: Props) {
                     onClose={() => setChatFloating(false)}
                     onMinimize={() => setChatMinimized(!chatMinimized)}
                     isMinimized={chatMinimized}
-                    initialX={window.innerWidth - 400}
+                    initialX={window.innerWidth - 420}
                     initialY={80}
+                    width={380}
+                    height={500}
                   >
                     <Chat projectId={project.id} user={user} profile={profile} />
-                  </FloatingWindow>
-                )}
-                {videoFloating && (
-                  <FloatingWindow
-                    key="video-float"
-                    title="Video"
-                    icon={Video}
-                    color="purple"
-                    onClose={() => setVideoFloating(false)}
-                    onMinimize={() => setVideoMinimized(!videoMinimized)}
-                    isMinimized={videoMinimized}
-                    initialX={window.innerWidth - 400}
-                    initialY={550}
-                  >
-                    <VideoCall projectId={project.id} user={user} isFloating={true} />
                   </FloatingWindow>
                 )}
                 {showLivePreview && (
@@ -669,8 +800,10 @@ export default function ProjectEditor({ user, profile }: Props) {
                     onClose={() => setShowLivePreview(false)}
                     onMinimize={() => setLivePreviewFloating(!livePreviewFloating)}
                     isMinimized={livePreviewFloating}
-                    initialX={window.innerWidth - 850}
+                    initialX={window.innerWidth - 880}
                     initialY={100}
+                    width={800}
+                    height={600}
                   >
                     <LivePreview files={project.files || []} activeFileId={project.activeFileId} />
                   </FloatingWindow>
@@ -759,15 +892,17 @@ export default function ProjectEditor({ user, profile }: Props) {
           {activeTab === 'chat' && (
             <Chat projectId={project.id} user={user} profile={profile} />
           )}
-          {activeTab === 'video' && (
-            <VideoCall projectId={project.id} user={user} />
-          )}
         </div>
 
         {/* AI Sidebar */}
         {showAI && (
           <div className="w-80 border-l border-white/10 bg-[#0d0d0d]">
-            <AISidebar projectId={project.id} user={user} />
+            <AISidebar 
+              projectId={project.id} 
+              user={user} 
+              files={project.files || []} 
+              activeFileId={project.activeFileId} 
+            />
           </div>
         )}
       </div>

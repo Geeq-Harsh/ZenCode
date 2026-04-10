@@ -3,12 +3,16 @@ import { GoogleGenAI } from "@google/genai";
 import { Send, Bot, Sparkles, Loader2, Code2, Terminal } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 
+import { FileNode } from '../types';
+
 interface Props {
   projectId: string;
   user: any;
+  files: FileNode[];
+  activeFileId?: string;
 }
 
-export default function AISidebar({ projectId, user }: Props) {
+export default function AISidebar({ projectId, user, files, activeFileId }: Props) {
   const [messages, setMessages] = useState<{ role: 'user' | 'ai', text: string }[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -26,11 +30,27 @@ export default function AISidebar({ projectId, user }: Props) {
     setLoading(true);
 
     try {
+      // Prepare code context with all files
+      let codeContext = "PROJECT FILES:\n\n";
+      
+      files.filter(f => f.type === 'file').forEach(f => {
+        const isActive = f.id === activeFileId;
+        codeContext += `FILE: ${f.name} ${isActive ? '(CURRENTLY OPEN)' : ''}\n`;
+        codeContext += `\`\`\`${f.language}\n${f.content}\n\`\`\`\n\n`;
+      });
+
+      const systemInstruction = `You are an expert coding assistant for ZenCode IDE. Help the user with code snippets, debugging, and architectural advice. 
+Keep responses concise and use markdown for code blocks. Refer to the IDE as ZenCode.
+You have COMPLETE access to the user's project files provided below. 
+Analyze the code to provide accurate help without asking the user to paste it.
+
+${codeContext}`;
+
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: [{ role: 'user', parts: [{ text: userText }] }],
         config: {
-          systemInstruction: "You are an expert coding assistant for ZenCode IDE. Help the user with code snippets, debugging, and architectural advice. Keep responses concise and use markdown for code blocks. Refer to the IDE as ZenCode.",
+          systemInstruction: systemInstruction,
         },
       });
 

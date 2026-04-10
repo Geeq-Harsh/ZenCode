@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { collection, query, orderBy, limit, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { UserProfile, ChatMessage } from '../types';
-import { Send, User as UserIcon, Loader2, MessageSquare } from 'lucide-react';
+import { Send, User as UserIcon, Loader2, MessageSquare, Video, ExternalLink } from 'lucide-react';
 import { motion } from 'motion/react';
 
 interface Props {
@@ -38,19 +38,17 @@ export default function Chat({ projectId, user, profile }: Props) {
     return () => unsubscribe();
   }, [projectId]);
 
-  const sendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newMessage.trim()) return;
+  const sendMessage = async (text: string) => {
+    if (!text.trim()) return;
 
     const messageData = {
       projectId,
       senderId: user.uid,
       senderName: profile.displayName,
-      text: newMessage,
+      text: text,
       timestamp: serverTimestamp()
     };
 
-    setNewMessage('');
     try {
       await addDoc(collection(db, 'projects', projectId, 'messages'), messageData);
     } catch (error) {
@@ -58,8 +56,35 @@ export default function Chat({ projectId, user, profile }: Props) {
     }
   };
 
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    sendMessage(newMessage);
+    setNewMessage('');
+  };
+
+  const startGoogleMeet = () => {
+    const meetUrl = 'https://meet.google.com/new';
+    window.open(meetUrl, '_blank');
+    sendMessage(`🚀 I've started a Google Meet! Join here: ${meetUrl}`);
+  };
+
   return (
     <div className="flex-1 flex flex-col bg-transparent">
+      {/* Chat Header with Google Meet Button */}
+      <div className="px-4 py-3 border-b border-white/5 flex items-center justify-between bg-white/5 backdrop-blur-md">
+        <div className="flex items-center space-x-2">
+          <MessageSquare className="w-4 h-4 text-emerald-400" />
+          <span className="text-xs font-bold text-gray-400 uppercase tracking-widest">Room Chat</span>
+        </div>
+        <button 
+          onClick={startGoogleMeet}
+          className="flex items-center space-x-2 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[10px] font-bold transition-all hover:scale-105 active:scale-95 shadow-lg shadow-blue-600/20"
+        >
+          <Video className="w-3 h-3" />
+          <span>Start Google Meet</span>
+        </button>
+      </div>
+
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {loading ? (
           <div className="h-full flex items-center justify-center">
@@ -88,7 +113,23 @@ export default function Chat({ projectId, user, profile }: Props) {
                     : 'bg-white/5 text-gray-200 rounded-tl-none border border-white/10 backdrop-blur-md'
                 }`}
               >
-                {msg.text}
+                {msg.text.includes('https://meet.google.com') ? (
+                  <div className="flex flex-col space-y-2">
+                    <span>{msg.text.split('https://')[0]}</span>
+                    <a 
+                      href={msg.text.match(/https:\/\/[^\s]+/)?.[0]} 
+                      target="_blank" 
+                      rel="noopener noreferrer"
+                      className="flex items-center space-x-2 p-2 bg-white/10 rounded-xl border border-white/10 hover:bg-white/20 transition-all text-blue-300 font-bold"
+                    >
+                      <Video className="w-4 h-4" />
+                      <span>Join Google Meet</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                ) : (
+                  msg.text
+                )}
               </div>
             </motion.div>
           ))
@@ -96,7 +137,7 @@ export default function Chat({ projectId, user, profile }: Props) {
         <div ref={scrollRef} />
       </div>
 
-      <form onSubmit={sendMessage} className="p-4 border-t border-white/5 bg-white/5 backdrop-blur-md">
+      <form onSubmit={handleFormSubmit} className="p-4 border-t border-white/5 bg-white/5 backdrop-blur-md">
         <div className="relative">
           <input 
             type="text"

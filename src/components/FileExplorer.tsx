@@ -10,9 +10,10 @@ interface Props {
   onCreateFile: (name: string, type: 'file' | 'folder', parentId?: string | null) => void;
   onDelete: (id: string) => void;
   onRename: (id: string, newName: string) => void;
+  remoteUsers?: any[];
 }
 
-export default function FileExplorer({ files, activeFileId, onSelectFile, onCreateFile, onDelete, onRename }: Props) {
+export default function FileExplorer({ files, activeFileId, onSelectFile, onCreateFile, onDelete, onRename, remoteUsers = [] }: Props) {
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['root']));
   const [isCreating, setIsCreating] = useState<{ parentId: string | null, type: 'file' | 'folder' } | null>(null);
   const [isRenaming, setIsRenaming] = useState<string | null>(null);
@@ -62,6 +63,8 @@ export default function FileExplorer({ files, activeFileId, onSelectFile, onCrea
     const isActive = activeFileId === node.id;
     const isNodeRenaming = isRenaming === node.id;
     const children = files.filter(f => f.parentId === node.id);
+    
+    const viewers = remoteUsers.filter(u => u.user?.activeFileId === node.id);
 
     return (
       <div key={node.id} className="select-none">
@@ -96,7 +99,23 @@ export default function FileExplorer({ files, activeFileId, onSelectFile, onCrea
               onBlur={() => submitRename(node.id)}
             />
           ) : (
-            <span className="text-xs truncate flex-1">{node.name}</span>
+            <div className="flex-1 flex items-center min-w-0">
+              <span className="text-xs truncate">{node.name}</span>
+              {viewers.length > 0 && (
+                <div className="flex -space-x-1 ml-2">
+                  {viewers.map((v, i) => (
+                    <div 
+                      key={i}
+                      className="w-3.5 h-3.5 rounded-full border border-[#0d0d0d] flex items-center justify-center text-[6px] font-bold text-white shadow-sm"
+                      style={{ backgroundColor: v.user?.color || '#666' }}
+                      title={`${v.user?.name} is viewing this file`}
+                    >
+                      {v.user?.name?.[0]}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
           
           {!isNodeRenaming && (
