@@ -13,12 +13,22 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [loginError, setLoginError] = useState<string | null>(null);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setUser(user);
-      if (user) {
-        const unsubscribeProfile = onSnapshot(doc(db, 'users', user.uid), (docSnap) => {
+    let unsubscribeProfile: (() => void) | null = null;
+
+    const unsubscribeAuth = onAuthStateChanged(auth, async (authUser) => {
+      setUser(authUser);
+      
+      // Clean up existing profile listener
+      if (unsubscribeProfile) {
+        unsubscribeProfile();
+        unsubscribeProfile = null;
+      }
+
+      if (authUser) {
+        unsubscribeProfile = onSnapshot(doc(db, 'users', authUser.uid), (docSnap) => {
           if (docSnap.exists()) {
             setProfile(docSnap.data() as UserProfile);
           } else {
@@ -29,24 +39,32 @@ export default function App() {
           console.error("Profile listener failed:", error);
           setLoading(false);
         });
-        return () => {
-          unsubscribe();
-          unsubscribeProfile();
-        };
       } else {
         setProfile(null);
         setLoading(false);
       }
     });
-    return () => unsubscribe();
+
+    return () => {
+      unsubscribeAuth();
+      if (unsubscribeProfile) unsubscribeProfile();
+    };
   }, []);
 
   const handleLogin = async () => {
+    setLoginError(null);
     const provider = new GoogleAuthProvider();
     try {
       await signInWithPopup(auth, provider);
-    } catch (error) {
+    } catch (error: any) {
       console.error("Login failed:", error);
+      if (error.code === 'auth/unauthorized-domain') {
+        setLoginError("This domain is not authorized in Firebase. Please add your Vercel URL to 'Authorized Domains' in the Firebase Console.");
+      } else if (error.code === 'auth/popup-closed-by-user') {
+        setLoginError("Login popup was closed. Please try again.");
+      } else {
+        setLoginError(error.message || "Login failed. Please check your connection.");
+      }
     }
   };
 
@@ -85,6 +103,16 @@ export default function App() {
             <LogIn className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
             <span>Continue with Google</span>
           </button>
+
+          {loginError && (
+            <motion.div 
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="p-4 bg-red-500/10 border border-red-500/20 rounded-2xl text-red-400 text-sm font-medium"
+            >
+              {loginError}
+            </motion.div>
+          )}
           
           <div className="grid grid-cols-3 gap-8 pt-12 border-t border-white/5">
             <div className="text-center group cursor-default">
